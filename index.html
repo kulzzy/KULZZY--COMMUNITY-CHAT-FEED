@@ -852,6 +852,10 @@ body.image-viewer-open{
     cursor:pointer;
 }
 
+.action-btn.liked{
+    color:#ff3b3b;
+}
+
 .action-btn.celebrate-me-btn{
     background:linear-gradient(135deg,#ffd700,#d4a017);
     color:#06122a;
@@ -6381,6 +6385,98 @@ async function setFollow(owner,button,countElement){
         countElement.textContent="0 followers";
     }
 }
+
+/* =========================
+   LIKE
+========================= */
+
+
+
+async function like(
+    id,
+    button,
+    count
+){
+
+    if(!userId){
+
+        return;
+    }
+
+
+    const likeRef=
+        ref(
+            db,
+            `postLikes/${id}/${userId}`
+        );
+
+
+    const snapshot=
+        await get(
+            likeRef
+        );
+
+
+    const countRef=
+        ref(
+            db,
+            `communityPosts/${id}/likes`
+        );
+
+
+    if(snapshot.exists()){
+
+        await set(
+            likeRef,
+            null
+        );
+
+        await runTransaction(
+            countRef,
+            current=>
+                Math.max(
+                    0,
+                    Number(
+                        current || 0
+                    ) - 1
+                )
+        );
+
+        button.classList.remove(
+            "liked"
+        );
+
+    }else{
+
+        await set(
+            likeRef,
+            true
+        );
+
+        await runTransaction(
+            countRef,
+            current=>
+                Number(
+                    current || 0
+                ) + 1
+        );
+
+        button.classList.add(
+            "liked"
+        );
+
+    }
+
+
+    count.textContent=
+        (
+            await get(
+                countRef
+            )
+        ).val() || 0;
+
+}
+
 
 /* =========================
    CLICK COUNT
