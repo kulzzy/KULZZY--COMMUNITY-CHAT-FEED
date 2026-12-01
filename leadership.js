@@ -1,23 +1,11 @@
 /* =========================================================
    KULZZY UNIVERSAL LEADERSHIP CHALLENGE
    SECURE COMPLETE LEADERSHIP SYSTEM
-   VERSION 5.0
+   VERSION 5.1
 
-   Connected to:
-   https://kulzzy-leadership-votes.donshangti2.workers.dev/
-
-   Firebase:
-   kulzzy-radio-chat
-
-   Preserves:
-   - Existing Firebase authentication
-   - Existing admin UID
-   - Contestant registration
-   - Existing database paths
-   - Existing HTML element IDs
-   - Leadership titles
-   - Results publishing
-   - Automatic Nigeria-day rollover
+   Uses the App Check instance initialized by index.html.
+   Voting records and totals are accessed through Cloudflare.
+   Existing Firebase authentication and admin UID preserved.
    ========================================================= */
 
 import { getApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -36,10 +24,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 import {
-  initializeAppCheck,
-  getAppCheck,
-  getToken,
-  ReCaptchaEnterpriseProvider
+  getToken
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 
 
@@ -61,9 +46,6 @@ const ADMIN_UID = "J5bniEYbkIaDLmn4RPBbAC7crf23";
 const WORKER_URL =
   "https://kulzzy-leadership-votes.donshangti2.workers.dev";
 
-const RECAPTCHA_SITE_KEY =
-  "6LcvSTMuAAAAAG1RmqKbB2dGD9edKwKjqtUE90Ap";
-
 const PATHS = {
   profiles: "profiles",
   entries: "leadershipDailyEntries",
@@ -73,20 +55,16 @@ const PATHS = {
 
 
 /* =========================================================
-   3. APP CHECK INITIALIZATION
+   3. REUSE EXISTING COMMUNITY APP CHECK
+   App Check is initialized once in index.html.
    ========================================================= */
 
-let appCheck;
+const appCheck = window.kulzzyAppCheck;
 
-try {
-  appCheck = getAppCheck(app);
-} catch (error) {
-  appCheck = initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider(
-      RECAPTCHA_SITE_KEY
-    ),
-    isTokenAutoRefreshEnabled: true
-  });
+if (!appCheck) {
+  throw new Error(
+    "Kulzzy App Check is unavailable. Check the App Check initialization in index.html."
+  );
 }
 
 
@@ -111,6 +89,8 @@ let lastAuthUid = null;
 
 let totalsRefreshTimer = null;
 let totalsRequestRunning = false;
+let voteStatusRequestRunning = false;
+let rolloverTimer = null;
 
 
 /* =========================================================
@@ -184,12 +164,13 @@ function updateDateStatus() {
    8. SECURE WORKER REQUEST
    ========================================================= */
 
-async function workerRequest(
-  route,
-  options = {}
-) {
+async function workerRequest(route, options = {}) {
   if (!currentUser) {
     throw new Error("Please sign in first.");
+  }
+
+  if (!appCheck) {
+    throw new Error("App verification is unavailable.");
   }
 
   const idToken = await currentUser.getIdToken();
@@ -197,7 +178,9 @@ async function workerRequest(
   const appCheckResult = await getToken(appCheck);
 
   if (!appCheckResult || !appCheckResult.token) {
-    throw new Error("App verification could not be completed.");
+    throw new Error(
+      "App verification could not be completed. Please refresh and try again."
+    );
   }
 
   const headers = {
@@ -211,7 +194,7 @@ async function workerRequest(
     {
       method: options.method || "GET",
       headers,
-      body: options.body
+      body: options.body !== undefined
         ? JSON.stringify(options.body)
         : undefined,
       cache: "no-store"
@@ -223,12 +206,14 @@ async function workerRequest(
   try {
     result = await response.json();
   } catch {
-    throw new Error("The voting server returned an invalid response.");
+    throw new Error(
+      "The voting server returned an invalid response."
+    );
   }
 
   if (!response.ok) {
     throw new Error(
-      result.error || "Voting server request failed."
+      result.error || `Voting server request failed (${response.status}).`
     );
   }
 
@@ -353,7 +338,6 @@ async function joinChallenge() {
 
   } finally {
     if (button) {
-      button.disabled = false;
       renderMyStatus();
     }
   }
@@ -381,6 +365,7 @@ function stopDailyListeners() {
   }
 
   totalsRequestRunning = false;
+  voteStatusRequestRunning = false;
 }
 
 function addDailyListener(unsubscribe) {
@@ -392,10 +377,13 @@ function addDailyListener(unsubscribe) {
 
 /* =========================================================
    12. LOAD PRIVATE VOTE STATUS
+   Uses Cloudflare Worker. No direct vote-path read.
    ========================================================= */
 
 async function refreshMyVote() {
-  if (!currentUser) return;
+  if (!currentUser || voteStatusRequestRunning) return;
+
+  voteStatusRequestRunning = true;
 
   try {
     const result = await workerRequest(
@@ -418,12 +406,16 @@ async function refreshMyVote() {
       "klcMyStatus",
       "Unable to verify your voting status. Please refresh."
     );
+
+  } finally {
+    voteStatusRequestRunning = false;
   }
 }
 
 
 /* =========================================================
    13. LOAD PROTECTED VOTE TOTALS
+   Uses Cloudflare Worker. No direct vote-path read.
    ========================================================= */
 
 async function refreshVoteTotals() {
@@ -440,7 +432,6 @@ async function refreshVoteTotals() {
 
     if (result.success) {
       voteCounts = result.totals || {};
-
       renderContestants();
     }
 
@@ -817,7 +808,6 @@ async function castVote(candidateUid) {
 
     await refreshMyVote();
     renderContestants();
-
   }
 }
 
@@ -1123,6 +1113,7 @@ async function publishResults() {
 
 /* =========================================================
    26. ADMIN CLOSE AND RECONCILE
+   Retry remains possible if reconciliation fails.
    ========================================================= */
 
 async function closeVoting() {
@@ -1131,11 +1122,6 @@ async function closeVoting() {
     currentUser.uid !== ADMIN_UID
   ) {
     alert("Administrator access required.");
-    return;
-  }
-
-  if (votingClosed) {
-    alert("Voting is already closed.");
     return;
   }
 
@@ -1153,20 +1139,22 @@ async function closeVoting() {
   }
 
   try {
-    // First close the voting gate in Firebase.
+    // Close the voting gate in Firebase if not already closed.
 
-    await set(
-      ref(db, `${dailyPath(PATHS.settings)}/closed`),
-      true
-    );
+    if (!votingClosed) {
+      await set(
+        ref(db, `${dailyPath(PATHS.settings)}/closed`),
+        true
+      );
 
-    votingClosed = true;
+      votingClosed = true;
 
-    updateDateStatus();
-    renderContestants();
-    renderMyStatus();
+      updateDateStatus();
+      renderContestants();
+      renderMyStatus();
+    }
 
-    // Then rebuild totals from the actual saved vote records.
+    // Rebuild totals from the actual saved vote records.
 
     await workerRequest(
       "/reconcile",
@@ -1182,7 +1170,7 @@ async function closeVoting() {
 
     await refreshVoteTotals();
 
-    // Calculate the final rankings.
+    // Calculate final rankings.
 
     const result = await calculateRankings();
 
@@ -1204,16 +1192,16 @@ async function closeVoting() {
     console.error("Close voting error:", error);
 
     alert(
-      `Voting was closed, but final reconciliation or publishing needs attention: ${error.message}`
+      `Voting may already be closed. Reconciliation or publishing needs attention: ${error.message}. You can retry this process.`
     );
 
   } finally {
     if (closeButton) {
-      closeButton.disabled = votingClosed;
+      closeButton.disabled = false;
 
       closeButton.textContent =
         votingClosed
-          ? "VOTING CLOSED"
+          ? "RETRY FINAL RESULTS"
           : "CLOSE VOTING";
     }
   }
@@ -1281,7 +1269,7 @@ element("klcCloseVoting")?.addEventListener(
    29. AUTOMATIC NIGERIA-DAY ROLLOVER
    ========================================================= */
 
-setInterval(() => {
+rolloverTimer = setInterval(() => {
   const nigeriaToday = getNigeriaDate();
 
   if (nigeriaToday === currentDate) {
@@ -1292,7 +1280,6 @@ setInterval(() => {
 
   if (currentUser) {
     startDailyListeners();
-
     configureAdmin();
 
   } else {
