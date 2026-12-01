@@ -3282,6 +3282,9 @@ const appCheck = initializeAppCheck(app, {
     provider: new ReCaptchaEnterpriseProvider("6LcvSTMuAAAAAG1RmqKbB2dGD9edKwKjqtUE90Ap"),
     isTokenAutoRefreshEnabled: true
 });
+
+// ADD THIS LINE
+window.kulzzyAppCheck = appCheck;
     
 const db=
     getDatabase(app);
