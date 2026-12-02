@@ -1,16 +1,28 @@
 /* =====================================================
    KULZZY UNIVERSAL LEADERSHIP CHALLENGE
    PRIVATE ADMINISTRATION SYSTEM
-   File: admin.js
+   VERSION 2.0 — WORKER CONNECTED
+
+   Preserves:
+   - Existing Firebase project
+   - Existing administrator UID
+   - Existing App Check configuration
+   - Existing admin.html element IDs
+
+   Private vote records are NOT read directly
+   from Firebase by this admin page.
    ===================================================== */
 
 import {
   initializeApp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+
 import {
   initializeAppCheck,
-  ReCaptchaEnterpriseProvider
+  ReCaptchaEnterpriseProvider,
+  getToken
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
+
 import {
   getDatabase,
   ref,
@@ -26,7 +38,7 @@ import {
 
 
 /* =====================================================
-   1. FIREBASE CONFIGURATION
+   1. EXISTING FIREBASE CONFIGURATION
    ===================================================== */
 
 const firebaseConfig = {
@@ -42,7 +54,9 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 const appCheck = initializeAppCheck(app, {
-  provider: new ReCaptchaEnterpriseProvider("6LcvSTMuAAAAAG1RmqKbB2dGD9edKwKjqtUE90Ap"),
+  provider: new ReCaptchaEnterpriseProvider(
+    "6LcvSTMuAAAAAG1RmqKbB2dGD9edKwKjqtUE90Ap"
+  ),
   isTokenAutoRefreshEnabled: true
 });
 
@@ -51,18 +65,23 @@ const auth = getAuth(app);
 
 
 /* =====================================================
-   2. AUTHORISED ADMIN
+   2. ADMINISTRATOR AND WORKER CONFIGURATION
    ===================================================== */
 
 const ADMIN_UID = "J5bniEYbkIaDLmn4RPBbAC7crf23";
 
+const WORKER_URL =
+  "https://kulzzy-leadership-votes.donshangti2.workers.dev";
+
 let currentUser = null;
 let votingClosed = false;
 let latestRankings = [];
+let latestTotals = {};
+let statusUnsubscribe = null;
 
 
 /* =====================================================
-   3. NIGERIA DATE
+   3. DATE
    ===================================================== */
 
 function getNigeriaDate() {
@@ -82,14 +101,14 @@ function getNigeriaDate() {
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-const today = getNigeriaDate();
+let today = getNigeriaDate();
 
 document.getElementById("adminDate").textContent =
-  "Nigeria date: " + today;
+  "World date: " + today;
 
 
 /* =====================================================
-   4. HELPERS
+   4. HTML HELPERS
    ===================================================== */
 
 function el(id) {
@@ -97,7 +116,11 @@ function el(id) {
 }
 
 function message(id, value) {
-  el(id).textContent = value;
+  const node = el(id);
+
+  if (node) {
+    node.textContent = value;
+  }
 }
 
 function escapeHTML(value) {
@@ -112,42 +135,107 @@ function escapeHTML(value) {
 
 function requireAdmin() {
   if (!currentUser || currentUser.uid !== ADMIN_UID) {
-    throw new Error("You are not authorised to perform this action.");
+    throw new Error("Administrator access is required.");
   }
 }
 
 
 /* =====================================================
-   5. CHECK VOTING STATUS
+   5. SECURE CLOUDFLARE WORKER REQUEST
+   ===================================================== */
+
+async function workerRequest(route, options = {}) {
+  requireAdmin();
+
+  const idToken = await currentUser.getIdToken(true);
+  const appCheckResult = await getToken(appCheck);
+
+  if (!appCheckResult || !appCheckResult.token) {
+    throw new Error("App verification could not be completed.");
+  }
+
+  const response = await fetch(
+    `${WORKER_URL}${route}`,
+    {
+      method: options.method || "GET",
+      headers: {
+        "Authorization": `Bearer ${idToken}`,
+        "X-Firebase-AppCheck": appCheckResult.token,
+        "Content-Type": "application/json"
+      },
+      body: options.body !== undefined
+        ? JSON.stringify(options.body)
+        : undefined,
+      cache: "no-store"
+    }
+  );
+
+  let result;
+
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error(
+      "The voting Worker returned an invalid response."
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      result.error ||
+      `Voting Worker request failed (${response.status}).`
+    );
+  }
+
+  if (result.success === false) {
+    throw new Error(
+      result.error || "The voting Worker rejected the request."
+    );
+  }
+
+  return result;
+}
+
+
+/* =====================================================
+   6. VOTING STATUS
    ===================================================== */
 
 function listenToVotingStatus() {
-  onValue(
+  if (statusUnsubscribe) {
+    statusUnsubscribe();
+    statusUnsubscribe = null;
+  }
+
+  statusUnsubscribe = onValue(
     ref(db, `leadershipDailySettings/${today}/closed`),
+
     snapshot => {
       votingClosed = snapshot.val() === true;
 
       message(
         "votingStatus",
         votingClosed
-          ? "🔴 VOTING IS PERMANENTLY CLOSED"
+          ? "🔴 VOTING IS CLOSED"
           : "🟢 VOTING IS OPEN"
       );
     },
+
     error => {
-      message("votingStatus", "Unable to check status: " + error.message);
+      message(
+        "votingStatus",
+        "Unable to check voting status: " + error.message
+      );
     }
   );
 }
 
 
 /* =====================================================
-   6. OFFICIAL RANKING TITLES
-   3 TOP LEADERS + 1,000 LGC POSITIONS
+   7. LEADERSHIP TITLES
    ===================================================== */
 
 function getLeadershipTitle(rank) {
-
   if (rank === 1) {
     return "🥇 Universal President of the Day";
   }
@@ -169,35 +257,39 @@ function getLeadershipTitle(rank) {
 
 
 /* =====================================================
-   7. CALCULATE OFFICIAL RANKINGS
+   8. LOAD PRIVATE TOTALS FROM CLOUDFLARE
+   ===================================================== */
+
+async function loadPrivateTotals() {
+  const result = await workerRequest(
+    `/totals?date=${encodeURIComponent(today)}`
+  );
+
+  if (!result.success || !result.totals) {
+    throw new Error(
+      "The Worker did not return valid vote totals."
+    );
+  }
+
+  latestTotals = result.totals;
+
+  return latestTotals;
+}
+
+
+/* =====================================================
+   9. CALCULATE RANKINGS
    ===================================================== */
 
 async function calculateRankings() {
   requireAdmin();
 
-  const [entriesSnapshot, votesSnapshot] = await Promise.all([
+  const [entriesSnapshot, totals] = await Promise.all([
     get(ref(db, `leadershipDailyEntries/${today}`)),
-    get(ref(db, `leadershipDailyVotes/${today}`))
+    loadPrivateTotals()
   ]);
 
   const entries = entriesSnapshot.val() || {};
-  const votes = votesSnapshot.val() || {};
-
-  const totals = {};
-
-  Object.keys(entries).forEach(uid => {
-    totals[uid] = 0;
-  });
-
-  Object.values(votes).forEach(vote => {
-    if (
-      vote &&
-      vote.candidateUid &&
-      Object.prototype.hasOwnProperty.call(totals, vote.candidateUid)
-    ) {
-      totals[vote.candidateUid]++;
-    }
-  });
 
   const rankings = Object.entries(entries)
     .map(([uid, person]) => ({
@@ -205,7 +297,7 @@ async function calculateRankings() {
       name: person.name || "",
       username: person.username || "",
       photo: person.photo || "",
-      votes: totals[uid] || 0
+      votes: Number(totals[uid] || 0)
     }))
     .sort((a, b) =>
       b.votes - a.votes ||
@@ -234,15 +326,16 @@ async function calculateRankings() {
 
 
 /* =====================================================
-   8. DISPLAY AGGREGATED VOTE TOTALS
-   Individual voter identities are never displayed.
+   10. DISPLAY RANKINGS
    ===================================================== */
 
 function displayRankings(rankings) {
   const container = el("adminResults");
 
+  if (!container) return;
+
   if (!rankings.length) {
-    container.textContent = "No contestants yet.";
+    container.textContent = "No contestants have registered today.";
     return;
   }
 
@@ -265,14 +358,21 @@ function displayRankings(rankings) {
 
 
 /* =====================================================
-   9. VIEW PRIVATE VOTE TOTALS
+   11. VIEW PRIVATE VOTE TOTALS
    ===================================================== */
 
 async function viewVotes() {
+  const button = el("viewVotes");
+
   try {
     requireAdmin();
 
-    message("adminMessage", "Loading vote totals...");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "LOADING TOTALS...";
+    }
+
+    message("adminMessage", "Loading protected vote totals...");
 
     const result = await calculateRankings();
 
@@ -280,87 +380,58 @@ async function viewVotes() {
 
     message(
       "adminMessage",
-      `Vote totals loaded successfully.\nContestants: ${result.totalContestants}\nDate: ${today}`
+      `Private vote totals loaded successfully.
+Contestants: ${result.totalContestants}
+Date: ${today}`
     );
 
   } catch (error) {
-    console.error(error);
-    message("adminMessage", error.message);
+    console.error("View totals error:", error);
+
+    message(
+      "adminMessage",
+      "Unable to load vote totals: " + error.message
+    );
+
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "VIEW PRIVATE VOTE TOTALS";
+    }
   }
 }
 
 
 /* =====================================================
-   10. PUBLISH OFFICIAL RESULTS
+   12. PUBLISH OFFICIAL RESULTS
    ===================================================== */
 
 async function publishResults() {
+  const button = el("publishResults");
+
   try {
     requireAdmin();
 
     if (votingClosed) {
       throw new Error(
-        "Voting is closed. The final results are already controlled by the closing process."
+        "Voting is closed. Use the final results process."
       );
     }
 
-    if (!confirm("Publish today's official leadership results?")) {
-      return;
-    }
-
-    message("adminMessage", "Publishing official results...");
-
-    const result = await calculateRankings();
-
-    await set(
-      ref(db, `leadershipDailyResults/${today}`),
-      result
-    );
-
-    displayRankings(result.rankings);
-
-    message(
-      "adminMessage",
-      "Official results published successfully."
-    );
-
-  } catch (error) {
-    console.error(error);
-    message("adminMessage", "Publishing failed: " + error.message);
-  }
-}
-
-
-/* =====================================================
-   11. CLOSE VOTING AND PUBLISH FINAL RESULTS
-   ===================================================== */
-
-async function closeVoting() {
-  try {
-    requireAdmin();
-
-    if (votingClosed) {
-      throw new Error("Voting is already closed.");
-    }
-
     if (!confirm(
-      "WARNING: This will permanently close today's voting and publish the final results. Continue?"
+      "Publish today's official leadership results?"
     )) {
       return;
     }
 
-    message("adminMessage", "Closing voting...");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "PUBLISHING...";
+    }
 
-    await set(
-      ref(db, `leadershipDailySettings/${today}/closed`),
-      true
-    );
-
-    votingClosed = true;
+    message("adminMessage", "Calculating and publishing results...");
 
     const result = await calculateRankings();
-
-    result.closed = true;
 
     await set(
       ref(db, `leadershipDailyResults/${today}`),
@@ -371,27 +442,161 @@ async function closeVoting() {
 
     message(
       "adminMessage",
-      "Voting has been closed and the final results have been published."
+      "Official leadership results published successfully."
     );
 
   } catch (error) {
-    console.error(error);
-    message("adminMessage", "Closing failed: " + error.message);
+    console.error("Publish results error:", error);
+
+    message(
+      "adminMessage",
+      "Publishing failed: " + error.message
+    );
+
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "PUBLISH OFFICIAL RESULTS";
+    }
   }
 }
 
 
 /* =====================================================
-   12. BUTTON EVENTS
+   13. CLOSE VOTING AND RECONCILE
    ===================================================== */
 
-el("viewVotes").addEventListener("click", viewVotes);
-el("publishResults").addEventListener("click", publishResults);
-el("closeVoting").addEventListener("click", closeVoting);
+async function closeVoting() {
+  const button = el("closeVoting");
+
+  try {
+    requireAdmin();
+
+    if (!confirm(
+      votingClosed
+        ? "Retry reconciliation and publish the final results?"
+        : "WARNING: Close today's voting permanently and publish final results?"
+    )) {
+      return;
+    }
+
+    if (button) {
+      button.disabled = true;
+      button.textContent = "PROCESSING...";
+    }
+
+    message("adminMessage", "Closing voting and reconciling votes...");
+
+    if (!votingClosed) {
+      await set(
+        ref(db, `leadershipDailySettings/${today}/closed`),
+        true
+      );
+
+      votingClosed = true;
+    }
+
+    message(
+      "votingStatus",
+      "🔴 VOTING IS CLOSED"
+    );
+
+    /*
+       Rebuild totals using the Worker.
+       The Worker must verify the admin token.
+    */
+
+    await workerRequest(
+      "/reconcile",
+      {
+        method: "POST",
+        body: {
+          date: today
+        }
+      }
+    );
+
+    /*
+       Fetch the reconciled totals and calculate
+       the final official rankings.
+    */
+
+    const result = await calculateRankings();
+
+    result.closed = true;
+    result.updatedAt = Date.now();
+
+    await set(
+      ref(db, `leadershipDailyResults/${today}`),
+      result
+    );
+
+    displayRankings(result.rankings);
+
+    message(
+      "adminMessage",
+      "Voting is closed. Final totals reconciled and official results published."
+    );
+
+    alert(
+      "Voting has been closed and final results published successfully."
+    );
+
+  } catch (error) {
+    console.error("Close voting error:", error);
+
+    message(
+      "adminMessage",
+      "Final processing needs attention: " + error.message
+    );
+
+    alert(
+      "The process needs attention: " + error.message
+    );
+
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = votingClosed
+        ? "RETRY FINAL RESULTS"
+        : "CLOSE VOTING & PUBLISH FINAL RESULTS";
+    }
+  }
+}
 
 
 /* =====================================================
-   13. ADMIN AUTHENTICATION
+   14. REFRESH ADMIN TOTALS
+   ===================================================== */
+
+async function refreshAdminVotes() {
+  await viewVotes();
+}
+
+
+/* =====================================================
+   15. BUTTON EVENTS
+   ===================================================== */
+
+el("viewVotes")?.addEventListener(
+  "click",
+  viewVotes
+);
+
+el("publishResults")?.addEventListener(
+  "click",
+  publishResults
+);
+
+el("closeVoting")?.addEventListener(
+  "click",
+  closeVoting
+);
+
+
+/* =====================================================
+   16. ADMIN AUTHENTICATION
+   Existing admin UID and login are preserved.
    ===================================================== */
 
 onAuthStateChanged(auth, user => {
@@ -400,11 +605,18 @@ onAuthStateChanged(auth, user => {
   const controls = el("adminControls");
 
   if (!user) {
-    controls.style.display = "none";
+    if (controls) {
+      controls.style.display = "none";
+    }
+
+    if (statusUnsubscribe) {
+      statusUnsubscribe();
+      statusUnsubscribe = null;
+    }
 
     message(
       "adminStatus",
-      "No community account is signed in. Sign in to your Kulzzy community account first, then open this admin page."
+      "No community account is signed in. Sign in to your Kulzzy community account first."
     );
 
     message(
@@ -416,7 +628,9 @@ onAuthStateChanged(auth, user => {
   }
 
   if (user.uid !== ADMIN_UID) {
-    controls.style.display = "none";
+    if (controls) {
+      controls.style.display = "none";
+    }
 
     message(
       "adminStatus",
@@ -431,7 +645,9 @@ onAuthStateChanged(auth, user => {
     return;
   }
 
-  controls.style.display = "block";
+  if (controls) {
+    controls.style.display = "block";
+  }
 
   message(
     "adminStatus",
@@ -440,8 +656,43 @@ onAuthStateChanged(auth, user => {
 
   message(
     "adminMessage",
-    "Welcome. Your administration tools are ready."
+    "Administrator authenticated. Connecting to secure voting service..."
   );
 
   listenToVotingStatus();
 });
+
+
+/* =====================================================
+   17. DAILY DATE ROLLOVER
+   ===================================================== */
+
+setInterval(() => {
+  const newDate = getNigeriaDate();
+
+  if (newDate === today) return;
+
+  today = newDate;
+
+  latestRankings = [];
+  latestTotals = {};
+  votingClosed = false;
+
+  document.getElementById("adminDate").textContent =
+    "World date: " + today;
+
+  if (currentUser?.uid === ADMIN_UID) {
+    listenToVotingStatus();
+
+    message(
+      "adminResults",
+      "New day's vote totals have not been loaded yet."
+    );
+
+    message(
+      "adminMessage",
+      "New challenge day detected. Ready to load today's totals."
+    );
+  }
+
+}, 30000);
