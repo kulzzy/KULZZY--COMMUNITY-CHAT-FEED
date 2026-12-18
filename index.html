@@ -2751,6 +2751,161 @@ class="post-full-preview-gallery">
 }
 </style>
 
+<section class="community-section" style="margin:0 18px 18px;">
+<div class="community-card">
+  <div class="community-section-title"><span>GLOBAL WISHES</span></div>
+  <iframe
+  src="https://kulzzy-worldwide-wishes.donshangti2.workers.dev/"
+  title="Kulzzy Worldwide Wishes"
+  style="
+    width:100%;
+    height:750px;
+    border:0;
+    display:block;
+    background:transparent;
+  "
+  loading="lazy"
+  allow="fullscreen"
+></iframe>
+</div>
+</section>
+
+<div class="community-layout">
+
+<div class="community-pair community-chat-pair">
+
+<section class="community-section community-chat-section">
+
+
+
+<div class="community-card" style="display:none;">
+
+<div class="community-section-title">
+<span>Community Chat</span>
+
+<button
+    id="viewAllChatBtn"
+    class="community-view-btn"
+    type="button">
+    View all chat
+</button>
+</div>
+
+<div class="community-chat-composer-under">
+
+<div class="composer-row">
+
+<textarea
+id="messageBox"
+class="message-box"
+rows="1"
+maxlength="1000"
+placeholder="Type a message...">
+</textarea>
+
+<button
+id="sendBtn"
+class="composer-btn">
+➤
+</button>
+
+</div>
+
+</div>
+
+<div class="community-chat-window">
+
+<div
+    id="communityChatList"
+    class="community-chat-list">
+</div>
+
+<div class="community-chat-nav">
+    <button type="button" class="community-chat-up" aria-label="Previous 4 messages">↑</button>
+    <button type="button" class="community-chat-more">READ MORE</button>
+    <button type="button" class="community-chat-down" aria-label="Next 4 messages">↓</button>
+</div>
+
+</div>
+
+</div>
+
+</section>
+
+</div>
+
+
+<div class="community-pair community-feed-pair">
+
+<section class="community-section community-feed-title">
+
+<div class="community-card">
+
+<div class="community-section-title">
+<span>COMMUNITY FEED</span>
+
+<input
+id="cameraInput"
+class="hidden-input"
+type="file"
+accept="image/*"
+capture="environment">
+
+<input
+id="uploadInput"
+class="hidden-input"
+type="file"
+accept="image/*"
+multiple>
+</div>
+<div class="user-search-wrap">
+    <div class="user-search-row">
+        <input id="userSearchInput" class="user-search-input" type="search" maxlength="60" placeholder="🔎 Search user name or user number">
+        <button id="userSearchBtn" class="user-search-btn" type="button">Search</button>
+
+        <div class="moments-add-wrap">
+            <button id="momentsAddBtn" class="moments-add-btn" type="button" aria-label="Upload your moments">+</button>
+
+            <div id="momentsMenu" class="moments-menu">
+                <button id="momentsUploadBtn" type="button">🖼️ Upload</button>
+                <button id="momentsSnapBtn" type="button">📷 Snap</button>
+                <button id="momentsLiveBtn" type="button">🔴 Join us live</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="userSearchResults" class="user-search-results"></div>
+</div>
+<main id="feed" class="feed">
+
+<div class="feed-loading-card" aria-label="Loading community posts" role="status">
+    <span class="feed-loading-line"></span>
+    <span class="feed-loading-line short"></span>
+    <span class="feed-loading-image"></span>
+</div>
+
+<div class="empty" id="emptyFeed" hidden>No community posts yet.</div>
+
+</main>
+
+<button
+    id="viewAllPostsBtn"
+    class="community-bottom-link"
+    type="button">
+    View all posts
+</button>
+
+<button
+  id="klcToggleBtn"
+  type="button"
+  class="community-bottom-link"
+  style="margin-top:12px;border:1px solid #ffd000;border-radius:12px;color:#ffd000;"
+  onclick="(function(){var p=document.getElementById('klcPanel');var b=document.getElementById('klcToggleBtn');var open=p.style.display==='block';p.style.display=open?'none':'block';b.setAttribute('aria-expanded',String(!open));if(!open)p.scrollIntoView({behavior:'smooth',block:'start'});})()"
+  aria-expanded="false">
+  KULZZY UNIVERSAL LEADERSHIP CHALLENGE
+</button>
+
+<div id="klcPanel" style="display:none;">
 <section id="kulzzyLeadership">
 
   <div class="klc-heading">
@@ -2830,142 +2985,7 @@ class="post-full-preview-gallery">
   </div>
 
 </section>
-<div class="community-layout">
-
-<div class="community-pair community-chat-pair">
-
-<section class="community-section community-chat-section">
-
-<iframe
-  src="https://kulzzy-worldwide-wishes.donshangti2.workers.dev/"
-  title="Kulzzy Worldwide Wishes"
-  style="
-    width:100%;
-    height:750px;
-    border:0;
-    display:block;
-    background:transparent;
-  "
-  loading="lazy"
-  allow="fullscreen"
-></iframe>
-
-<div class="community-card" style="display:none;">
-
-<div class="community-section-title">
-<span>Community Chat</span>
-
-<button
-    id="viewAllChatBtn"
-    class="community-view-btn"
-    type="button">
-    View all chat
-</button>
 </div>
-
-<div class="community-chat-composer-under">
-
-<div class="composer-row">
-
-<textarea
-id="messageBox"
-class="message-box"
-rows="1"
-maxlength="1000"
-placeholder="Type a message...">
-</textarea>
-
-<button
-id="sendBtn"
-class="composer-btn">
-➤
-</button>
-
-</div>
-
-</div>
-
-<div class="community-chat-window">
-
-<div
-    id="communityChatList"
-    class="community-chat-list">
-</div>
-
-<div class="community-chat-nav">
-    <button type="button" class="community-chat-up" aria-label="Previous 4 messages">↑</button>
-    <button type="button" class="community-chat-more">READ MORE</button>
-    <button type="button" class="community-chat-down" aria-label="Next 4 messages">↓</button>
-</div>
-
-</div>
-
-</div>
-
-</section>
-
-</div>
-
-
-<div class="community-pair community-feed-pair">
-
-<section class="community-section community-feed-title">
-
-<div class="community-card">
-
-<div class="community-section-title">
-<span>Community Feed</span>
-
-<input
-id="cameraInput"
-class="hidden-input"
-type="file"
-accept="image/*"
-capture="environment">
-
-<input
-id="uploadInput"
-class="hidden-input"
-type="file"
-accept="image/*"
-multiple>
-</div>
-<div class="user-search-wrap">
-    <div class="user-search-row">
-        <input id="userSearchInput" class="user-search-input" type="search" maxlength="60" placeholder="🔎 Search user name or user number">
-        <button id="userSearchBtn" class="user-search-btn" type="button">Search</button>
-
-        <div class="moments-add-wrap">
-            <button id="momentsAddBtn" class="moments-add-btn" type="button" aria-label="Upload your moments">+</button>
-
-            <div id="momentsMenu" class="moments-menu">
-                <button id="momentsUploadBtn" type="button">🖼️ Upload</button>
-                <button id="momentsSnapBtn" type="button">📷 Snap</button>
-                <button id="momentsLiveBtn" type="button">🔴 Join us live</button>
-            </div>
-        </div>
-    </div>
-
-    <div id="userSearchResults" class="user-search-results"></div>
-</div>
-<main id="feed" class="feed">
-
-<div class="feed-loading-card" aria-label="Loading community posts" role="status">
-    <span class="feed-loading-line"></span>
-    <span class="feed-loading-line short"></span>
-    <span class="feed-loading-image"></span>
-</div>
-
-<div class="empty" id="emptyFeed" hidden>No community posts yet.</div>
-
-</main>
-
-<button
-    id="viewAllPostsBtn"
-    class="community-bottom-link"
-    type="button">
-    View all posts
-</button>
 
 </div>
 
